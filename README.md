@@ -1,229 +1,425 @@
-# Keycloak com Token Exchange + PostgreSQL
+# Keycloak com Custom Param Mapper
 
-Configuração do Keycloak com a feature de Token Exchange habilitada, usando Podman e PostgreSQL.
+Implementação customizada do Keycloak 26.4.4 com **Custom Param Mapper** - um Protocol Mapper genérico que captura parâmetros customizados de múltiplas fontes e os adiciona como claims no token JWT.
 
-## 📋 Pré-requisitos
+## 📋 Índice
 
-- Podman instalado (já configurado na versão 4.6.2)
-- macOS
+- [Visão Geral](#visão-geral)
+- [Início Rápido](#início-rápido)
+- [Arquitetura](#arquitetura)
+- [Documentação](#documentação)
+- [Estrutura do Projeto](#estrutura-do-projeto)
 
-## 🚀 Iniciando o Ambiente
+---
 
-### 1. Iniciar a máquina virtual do Podman
+## 🎯 Visão Geral
 
+Este projeto fornece:
+
+1. **Keycloak Containerizado** - Imagem Docker customizada com PostgreSQL
+2. **Custom Param Mapper** - Provider Java para mapear parâmetros customizados em claims
+3. **Token Exchange** - Configurado para self-exchange e enrichment de tokens
+4. **Exemplos Práticos** - Scripts e collection Postman para testes
+
+### O Que é o Custom Param Mapper?
+
+Um **Protocol Mapper genérico** que permite capturar **qualquer parâmetro** de múltiplas fontes e adicioná-lo como claim no token JWT.
+
+**Fontes de captura (ordem de prioridade):**
+1. Form parameters (body da requisição)
+2. Query parameters (URL)
+3. HTTP Headers
+4. User session notes
+5. User attributes (fallback)
+
+**Exemplo de uso:**
 ```bash
-podman machine start
+# Enviar account_id no login
+curl -d "account_id=conta-123" ... → Token contém: { "account_id": "conta-123" }
+
+# Enviar via header
+curl -H "X-AccountId: conta-456" ... → Token contém: { "account_id": "conta-456" }
+
+# Sem enviar nada, usa user attribute (fallback)
+curl ... → Token contém: { "account_id": "conta-default" }
 ```
 
-Aguarde até que a máquina esteja completamente iniciada. Você pode verificar o status com:
+---
+
+## 🚀 Início Rápido
+
+### Pré-requisitos
+
+- Docker ou Podman instalado
+- Maven instalado (para compilar o provider)
+- JDK 17+ instalado
+- (Opcional) jq para testes via cURL
+
+### 1. Clone e Build
 
 ```bash
-podman machine list
+# Clone o repositório
+cd keycloak
+
+# Compile o Custom Param Mapper
+cd providers/param-mapper
+./build-java.sh
+
+# Volte para a raiz
+cd ../..
 ```
 
-### 2. Construir e iniciar os containers
+### 2. Inicie o Keycloak
 
 ```bash
+# Com Docker Compose
+docker-compose up -d --build
+
+# Ou com Podman Compose
 podman-compose up -d --build
 ```
 
-Ou, se preferir usar o comando nativo do Podman:
+**Aguarde ~30-60 segundos** para o Keycloak inicializar.
+
+### 3. Acesse o Admin Console
+
+```
+URL: http://localhost:8080/admin
+Usuário: admin
+Senha: admin
+```
+
+### 4. Configure o Mapper
+
+Siga o [Guia de Configuração do Provider](./providers/param-mapper/README.md) para adicionar o Custom Param Mapper ao seu client.
+
+### 5. Teste
 
 ```bash
-podman compose up -d --build
+# Execute os exemplos
+cd examples/custom-param-mapper
+./setup-complete.sh
 ```
 
-**Flags:**
-- `-d`: Executa em background (modo detached)
-- `--build`: Reconstrói a imagem do Keycloak
+---
 
-### 3. Verificar se os containers estão rodando
+## 🏗️ Arquitetura
+
+### Componentes
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│                         Docker Host                         │
+│                                                             │
+│  ┌──────────────────────┐      ┌──────────────────────┐   │
+│  │   PostgreSQL 15      │      │   Keycloak 26.4.4    │   │
+│  │   (Database)         │◄─────┤   + Custom Provider  │   │
+│  │   Port: 5432         │      │   Port: 8080         │   │
+│  └──────────────────────┘      └──────────────────────┘   │
+│                                          │                  │
+│                                          │                  │
+│                                 ┌────────▼─────────┐       │
+│                                 │ Custom Param     │       │
+│                                 │ Mapper Provider  │       │
+│                                 │ (JAR)            │       │
+│                                 └──────────────────┘       │
+└─────────────────────────────────────────────────────────────┘
+```
+
+### Fluxo de Token com Custom Param
+
+```
+1. Cliente → POST /token
+   Body: account_id=conta-123
+   
+2. Keycloak → Custom Param Mapper
+   ├─ Busca "account_id" em form parameters ✓
+   ├─ Adiciona ao token como claim
+   
+3. Keycloak → Cliente
+   Token: { "account_id": "conta-123", ... }
+```
+
+---
+
+## 📚 Documentação
+
+### Documentação Principal
+
+- **[Guia do Custom Param Mapper](./providers/param-mapper/README.md)** - Documentação completa do provider
+- **[Exemplos de Uso](./examples/custom-param-mapper/README.md)** - Exemplos práticos e testes
+- **[Guia de Token Exchange](./examples/custom-param-mapper/TOKEN-EXCHANGE.md)** - Self-exchange para enrichment
+
+### Guias Rápidos
+
+- [Como adicionar o mapper no Admin Console](./providers/param-mapper/README.md#configuração-no-keycloak-admin-console)
+- [Casos de uso reais](./providers/param-mapper/README.md#casos-de-uso)
+- [Troubleshooting](./providers/param-mapper/README.md#troubleshooting)
+
+---
+
+## 📂 Estrutura do Projeto
+
+```
+keycloak/
+├── README.md                          # Este arquivo
+├── Dockerfile                         # Imagem Keycloak customizada
+├── docker-compose.yml                 # Orquestração de containers
+│
+├── providers/                         # Custom providers
+│   └── param-mapper/
+│       ├── README.md                  # Documentação do provider
+│       ├── src/                       # Código Java
+│       │   └── main/java/com/keycloak/custom/mapper/
+│       │       └── CustomParamMapper.java
+│       ├── pom.xml                    # Maven config
+│       ├── build-java.sh              # Script de build
+│       └── target/                    # JAR compilado
+│           └── custom-param-mapper-1.0.0.jar
+│
+└── examples/                          # Exemplos práticos
+    └── custom-param-mapper/
+        ├── README.md                  # Guia de exemplos
+        ├── TOKEN-EXCHANGE.md          # Guia de token exchange
+        ├── setup-complete.sh          # Setup automatizado
+        ├── Keycloak-Custom-Param-Mapper.postman_collection.json
+        └── config.env                 # Configurações (gerado)
+```
+
+---
+
+## 🐳 Docker & Docker Compose
+
+### Dockerfile
+
+Cria uma imagem customizada do Keycloak com:
+- Base: `quay.io/keycloak/keycloak:latest` (26.4.4)
+- Features habilitadas: `token-exchange`
+- Database: PostgreSQL
+- Provider customizado: `custom-param-mapper-1.0.0.jar` incluído
+
+**Build manual:**
+```bash
+docker build -t custom-keycloak .
+```
+
+### Docker Compose
+
+Define 2 serviços:
+
+**1. PostgreSQL:**
+- Imagem: `postgres:15-alpine`
+- Port: `5432:5432`
+- Credenciais: `keycloak` / `keycloak_password`
+- Volume persistente: `postgres_data`
+
+**2. Keycloak:**
+- Build: Custom Dockerfile
+- Port: `8080:8080`
+- Mode: `start-dev` (desenvolvimento)
+- Admin: `admin` / `admin`
+
+**Comandos úteis:**
+```bash
+# Iniciar
+docker-compose up -d
+
+# Ver logs
+docker-compose logs -f keycloak
+
+# Parar
+docker-compose down
+
+# Rebuild completo
+docker-compose down && docker-compose up -d --build
+```
+
+---
+
+## 🔧 Configuração do Custom Param Mapper
+
+### 1. Via Admin Console (Manual)
+
+Veja o [guia completo aqui](./providers/param-mapper/README.md#configuração-no-keycloak-admin-console).
+
+**Resumo:**
+1. Clients → Seu Client → Client scopes
+2. Clique no scope dedicated
+3. Add mapper → By configuration → **Custom Param Mapper**
+4. Configure:
+   - **Parameter Name**: `account_id` (ou qualquer nome)
+   - **Token Claim Name**: `account_id` (nome no token)
+   - **HTTP Header Name**: *(opcional)*
+
+### 2. Via Script Automatizado
 
 ```bash
-podman ps
+cd examples/custom-param-mapper
+./setup-complete.sh
 ```
 
-Você deve ver dois containers:
-- `keycloak` (porta 8080)
-- `keycloak-postgres` (porta 5432)
+Cria automaticamente:
+- Realm `demo`
+- Clients `backend-app` e `frontend-app`
+- Usuário `testuser`
+- Mapper configurado
 
-### 4. Acompanhar os logs
+---
+
+## 🧪 Testes e Exemplos
+
+### Teste Rápido com cURL
 
 ```bash
-# Todos os containers
-podman-compose logs -f
+# 1. Faça login com account_id
+curl -X POST "http://localhost:8080/realms/demo/protocol/openid-connect/token" \
+  -d "grant_type=password" \
+  -d "client_id=backend-app" \
+  -d "client_secret=backend-secret-123" \
+  -d "username=testuser" \
+  -d "password=password123" \
+  -d "account_id=minha-conta-123" | jq
 
-# Apenas o Keycloak
-podman logs -f keycloak
-
-# Apenas o PostgreSQL
-podman logs -f keycloak-postgres
+# 2. Decodifique o token em https://jwt.io
+# Procure pelo claim: "account_id": "minha-conta-123"
 ```
 
-## 🔑 Acessando o Keycloak
+### Collection Postman
 
-Aguarde alguns segundos até o Keycloak inicializar completamente. Depois acesse:
+Importe a collection em `examples/custom-param-mapper/Keycloak-Custom-Param-Mapper.postman_collection.json`
 
-**URL:** http://localhost:8080
+**Requests incluídas:**
+1. Login com account_id
+2. Login sem account_id (usa fallback)
+3. Login com header HTTP
+4. Token exchange
 
-**Credenciais de Admin:**
-- Usuário: `admin`
-- Senha: `admin`
+Cada request tem **testes automatizados** que validam os claims.
 
-### Console de Administração
+---
 
-Acesse: http://localhost:8080/admin
+## 📖 Casos de Uso
 
-## 🔄 Token Exchange
+### 1. Multi-Account Selection
 
-A feature de Token Exchange já está habilitada! Para configurá-la:
-
-1. Acesse o Admin Console
-2. Selecione seu realm
-3. Vá em **Clients** → Selecione o client
-4. Em **Settings**, habilite **Service Accounts Enabled**
-5. Em **Service Account Roles**, adicione as roles necessárias para token exchange
-
-## 🗄️ PostgreSQL
-
-**Conexão local:**
-- Host: `localhost`
-- Porta: `5432`
-- Database: `keycloak`
-- Usuário: `keycloak`
-- Senha: `keycloak_password`
-
-**Conectar via linha de comando:**
+Usuário tem múltiplas contas e seleciona qual usar:
 
 ```bash
-podman exec -it keycloak-postgres psql -U keycloak -d keycloak
+# Frontend envia qual conta o usuário selecionou
+-d "account_id=conta-empresa-123"
+
+# Token recebido contém
+{ "account_id": "conta-empresa-123" }
 ```
 
-## 🛠️ Comandos Úteis
+### 2. Multi-Tenancy SaaS
 
-### Parar os containers (sem remover)
+Aplicação SaaS com múltiplos tenants:
 
 ```bash
-podman-compose stop
+# Backend adiciona tenant_id ao token
+-d "tenant_id=tenant-acme-corp"
+
+# Token contém
+{ "tenant_id": "tenant-acme-corp" }
 ```
 
-### Reiniciar os containers
+### 3. Token Exchange Self
+
+Backend enriquece token adicionando contexto:
 
 ```bash
-podman-compose restart
+# 1. Usuario faz login normal
+TOKEN=$(curl ... | jq -r '.access_token')
+
+# 2. Backend faz token exchange adicionando account_id
+NEW_TOKEN=$(curl -d "grant_type=urn:ietf:params:oauth:grant-type:token-exchange" \
+  -d "subject_token=$TOKEN" \
+  -d "account_id=enriched-123" ...)
+
+# 3. Novo token contém account_id
 ```
 
-### Ver logs em tempo real
+Veja o [guia completo de Token Exchange](./examples/custom-param-mapper/TOKEN-EXCHANGE.md).
 
+---
+
+## 🔍 Troubleshooting
+
+### Mapper não aparece na lista
+
+**Problema:** Custom Param Mapper não aparece em "Add mapper → By configuration"
+
+**Solução:**
 ```bash
-podman-compose logs -f
+# 1. Verificar se JAR está no container
+docker exec keycloak ls -la /opt/keycloak/providers/
+
+# 2. Verificar logs
+docker logs keycloak | grep -i custom
+
+# 3. Rebuild se necessário
+docker-compose down && docker-compose up -d --build
 ```
 
-### Reconstruir e reiniciar
+### Token não contém o claim
 
+**Problema:** Token não contém `account_id`
+
+**Checklist:**
+- [ ] Mapper foi adicionado ao Client Scope?
+- [ ] "Add to access token" está ON?
+- [ ] Você está enviando o parâmetro na request?
+- [ ] Logs mostram execução do mapper?
+
+**Debug:**
 ```bash
-podman-compose up -d --build --force-recreate
+# Ver logs do mapper
+docker logs -f keycloak | grep CustomParamMapper
 ```
 
-### Acessar shell do Keycloak
+### Mais troubleshooting
 
-```bash
-podman exec -it keycloak bash
-```
+Veja a [seção completa de troubleshooting](./providers/param-mapper/README.md#troubleshooting).
 
-## 🧹 Destruindo o Ambiente
+---
 
-### Opção 1: Parar e remover containers (mantém volumes)
+## 🎯 Próximos Passos
 
-```bash
-podman-compose down
-```
+Depois de subir o Keycloak:
 
-### Opção 2: Remover tudo incluindo volumes (APAGA DADOS)
+1. ✅ [Adicionar o Custom Param Mapper](./providers/param-mapper/README.md#configuração-no-keycloak-admin-console)
+2. ✅ [Testar com os exemplos](./examples/custom-param-mapper/README.md)
+3. ✅ [Configurar Token Exchange](./examples/custom-param-mapper/TOKEN-EXCHANGE.md)
+4. ✅ Integrar com seu backend .NET
+5. ✅ Configurar para produção
 
-```bash
-podman-compose down -v
-```
+---
 
-**Flags:**
-- `-v` ou `--volumes`: Remove os volumes (apaga o banco de dados)
+## 📄 Licença
 
-### Opção 3: Limpeza completa do sistema
+Este projeto é fornecido como exemplo educacional.
 
-```bash
-# Remove todos os containers parados
-podman container prune -f
+---
 
-# Remove todas as imagens não utilizadas
-podman image prune -a -f
+## 🤝 Contribuindo
 
-# Remove todos os volumes não utilizados
-podman volume prune -f
+Para melhorias ou correções:
+1. Fork o projeto
+2. Crie uma branch com sua feature
+3. Commit suas mudanças
+4. Push para a branch
+5. Abra um Pull Request
 
-# Remove todas as networks não utilizadas
-podman network prune -f
-```
+---
 
-### Parar a máquina virtual do Podman
+## 📧 Suporte
 
-```bash
-podman machine stop
-```
+Para dúvidas ou problemas:
+- Veja a documentação em `/providers/param-mapper/README.md`
+- Consulte os exemplos em `/examples/custom-param-mapper/README.md`
+- Abra uma issue no repositório
 
-## 🔧 Troubleshooting
+---
 
-### Container não inicia
-
-```bash
-# Ver logs detalhados
-podman logs keycloak
-
-# Verificar saúde do PostgreSQL
-podman exec keycloak-postgres pg_isready -U keycloak
-```
-
-### Porta já em uso
-
-Se a porta 8080 ou 5432 já estiver em uso, edite o `docker-compose.yml` e altere as portas:
-
-```yaml
-ports:
-  - "8081:8080"  # Para Keycloak
-  # ou
-  - "5433:5432"  # Para PostgreSQL
-```
-
-### Resetar completamente
-
-```bash
-podman-compose down -v
-podman system prune -a -f --volumes
-podman-compose up -d --build
-```
-
-### Problemas com Podman Machine
-
-```bash
-# Reiniciar a máquina
-podman machine stop
-podman machine start
-
-# Se persistir, recriar a máquina (CUIDADO: perde todos os dados)
-podman machine stop
-podman machine rm
-podman machine init
-podman machine start
-```
-
-## 📚 Referências
-
-- [Keycloak Documentation](https://www.keycloak.org/documentation)
-- [Token Exchange Documentation](https://www.keycloak.org/docs/latest/securing_apps/#_token-exchange)
-- [Podman Documentation](https://docs.podman.io/)
-
-## 📝 Notas
-
-- Os dados do PostgreSQL são persistidos no volume `postgres_data`
-- Em ambiente de produção, altere as senhas padrão
-- Use `start` ao invés de `start-dev` para modo de produção
-- Configure HTTPS para produção
+**Desenvolvido com ❤️ para facilitar integrações com Keycloak**

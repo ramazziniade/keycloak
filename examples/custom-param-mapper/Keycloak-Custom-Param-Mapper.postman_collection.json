@@ -1,0 +1,231 @@
+{
+  "info": {
+    "name": "Keycloak Custom Param Mapper - Demo",
+    "description": "Coleção completa para testar Custom Param Mapper com Token Exchange",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "keycloak_url",
+      "value": "http://localhost:8080",
+      "type": "string"
+    },
+    {
+      "key": "realm",
+      "value": "demo",
+      "type": "string"
+    },
+    {
+      "key": "backend_client_id",
+      "value": "backend-app",
+      "type": "string"
+    },
+    {
+      "key": "backend_client_secret",
+      "value": "backend-secret-123",
+      "type": "string"
+    },
+    {
+      "key": "frontend_client_id",
+      "value": "frontend-app",
+      "type": "string"
+    },
+    {
+      "key": "frontend_client_secret",
+      "value": "frontend-secret-456",
+      "type": "string"
+    },
+    {
+      "key": "test_username",
+      "value": "testuser",
+      "type": "string"
+    },
+    {
+      "key": "test_password",
+      "value": "password123",
+      "type": "string"
+    },
+    {
+      "key": "access_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "frontend_token",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Login com account_id",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+              "const response = pm.response.json();",
+              "pm.environment.set(\"access_token\", response.access_token);",
+              "",
+              "// Decode JWT e verificar claim",
+              "const token = response.access_token.split('.')[1];",
+              "const decoded = JSON.parse(atob(token));",
+              "pm.test(\"Token contém account_id\", () => {",
+              "    pm.expect(decoded.account_id).to.exist;",
+              "    pm.expect(decoded.account_id).to.equal(\"conta-empresa-123\");",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [],
+        "body": {
+          "mode": "urlencoded",
+          "urlencoded": [
+            {"key": "grant_type", "value": "password"},
+            {"key": "client_id", "value": "{{backend_client_id}}"},
+            {"key": "client_secret", "value": "{{backend_client_secret}}"},
+            {"key": "username", "value": "{{test_username}}"},
+            {"key": "password", "value": "{{test_password}}"},
+            {"key": "account_id", "value": "conta-empresa-123"}
+          ]
+        },
+        "url": "{{keycloak_url}}/realms/{{realm}}/protocol/openid-connect/token"
+      }
+    },
+    {
+      "name": "2. Login sem account_id (usa default)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "const response = pm.response.json();",
+              "const token = response.access_token.split('.')[1];",
+              "const decoded = JSON.parse(atob(token));",
+              "pm.test(\"Usa default_account_id do usuário\", () => {",
+              "    pm.expect(decoded.account_id).to.equal(\"conta-default-999\");",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [],
+        "body": {
+          "mode": "urlencoded",
+          "urlencoded": [
+            {"key": "grant_type", "value": "password"},
+            {"key": "client_id", "value": "{{backend_client_id}}"},
+            {"key": "client_secret", "value": "{{backend_client_secret}}"},
+            {"key": "username", "value": "{{test_username}}"},
+            {"key": "password", "value": "{{test_password}}"}
+          ]
+        },
+        "url": "{{keycloak_url}}/realms/{{realm}}/protocol/openid-connect/token"
+      }
+    },
+    {
+      "name": "3. Login com Header X-AccountId",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "const response = pm.response.json();",
+              "const token = response.access_token.split('.')[1];",
+              "const decoded = JSON.parse(atob(token));",
+              "pm.test(\"Token contém account_id do header\", () => {",
+              "    pm.expect(decoded.account_id).to.equal(\"conta-header-456\");",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {"key": "X-AccountId", "value": "conta-header-456"}
+        ],
+        "body": {
+          "mode": "urlencoded",
+          "urlencoded": [
+            {"key": "grant_type", "value": "password"},
+            {"key": "client_id", "value": "{{backend_client_id}}"},
+            {"key": "client_secret", "value": "{{backend_client_secret}}"},
+            {"key": "username", "value": "{{test_username}}"},
+            {"key": "password", "value": "{{test_password}}"}
+          ]
+        },
+        "url": "{{keycloak_url}}/realms/{{realm}}/protocol/openid-connect/token"
+      }
+    },
+    {
+      "name": "4. Frontend - Get Token",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "const response = pm.response.json();",
+              "pm.environment.set(\"frontend_token\", response.access_token);"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [],
+        "body": {
+          "mode": "urlencoded",
+          "urlencoded": [
+            {"key": "grant_type", "value": "client_credentials"},
+            {"key": "client_id", "value": "{{frontend_client_id}}"},
+            {"key": "client_secret", "value": "{{frontend_client_secret}}"}
+          ]
+        },
+        "url": "{{keycloak_url}}/realms/{{realm}}/protocol/openid-connect/token"
+      }
+    },
+    {
+      "name": "5. Token Exchange (Frontend → Backend)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+              "const response = pm.response.json();",
+              "const token = response.access_token.split('.')[1];",
+              "const decoded = JSON.parse(atob(token));",
+              "pm.test(\"Exchanged token contém account_id\", () => {",
+              "    pm.expect(decoded.account_id).to.exist;",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [],
+        "body": {
+          "mode": "urlencoded",
+          "urlencoded": [
+            {"key": "grant_type", "value": "urn:ietf:params:oauth:grant-type:token-exchange"},
+            {"key": "client_id", "value": "{{frontend_client_id}}"},
+            {"key": "client_secret", "value": "{{frontend_client_secret}}"},
+            {"key": "subject_token", "value": "{{frontend_token}}"},
+            {"key": "requested_token_type", "value": "urn:ietf:params:oauth:token-type:access_token"},
+            {"key": "audience", "value": "{{backend_client_id}}"},
+            {"key": "account_id", "value": "exchanged-account-789"}
+          ]
+        },
+        "url": "{{keycloak_url}}/realms/{{realm}}/protocol/openid-connect/token"
+      }
+    }
+  ]
+}

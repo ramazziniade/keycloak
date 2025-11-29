@@ -8,6 +8,9 @@ ENV KC_DB=postgres
 ENV KC_HEALTH_ENABLED=true
 ENV KC_METRICS_ENABLED=true
 
+# Copia o provider customizado (custom-param-mapper)
+COPY --chown=keycloak:keycloak providers/param-mapper/target/custom-param-mapper-1.0.0.jar /opt/keycloak/providers/
+
 # Copia configurações customizadas se necessário
 # COPY --chown=keycloak:keycloak themes/ /opt/keycloak/themes/
 
